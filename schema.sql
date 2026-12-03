@@ -1,4 +1,4 @@
--- Leaderboard del crucigrama hardcore (sync-migrations).
+-- Leaderboard del crucigrama hardcore + impossible de los jueves (sync-migrations).
 -- Pegar entero en Supabase → SQL Editor → Run. Es idempotente: se puede volver a correr.
 
 create extension if not exists pgcrypto with schema extensions;
@@ -17,16 +17,28 @@ create table if not exists public.scores (
     id           bigint generated always as identity primary key,
     player_id    bigint not null references public.players(id) on delete cascade,
     play_date    date not null,
+    mode         text not null default 'hardcore' check (mode in ('hardcore', 'impossible')),
     score        int  not null check (score between 0 and 1300),
     ok           int  not null check (ok >= 0),
     total        int  not null check (total between 1 and 200),
-    elapsed      int  not null check (elapsed between 0 and 900),   -- segundos usados
+    elapsed      int  not null check (elapsed between 0 and 1800),  -- segundos usados (900 hardcore, 1800 impossible)
     daily_seen   boolean not null default false,  -- había abierto el básico del día antes
     version      text,
     submitted_at timestamptz not null default now(),
-    unique (player_id, play_date),                -- vale el primer envío del día
+    unique (player_id, play_date, mode),          -- vale el primer envío del día por modo
     check (ok <= total)
 );
+
+-- migración desde la versión solo-hardcore (idempotente)
+alter table public.scores add column if not exists mode text not null default 'hardcore';
+alter table public.scores drop constraint if exists scores_mode_check;
+alter table public.scores add constraint scores_mode_check check (mode in ('hardcore', 'impossible'));
+alter table public.scores drop constraint if exists scores_elapsed_check;
+alter table public.scores add constraint scores_elapsed_check
+    check (elapsed between 0 and case when mode = 'impossible' then 1800 else 900 end);
+alter table public.scores drop constraint if exists scores_player_id_play_date_key;
+alter table public.scores drop constraint if exists scores_player_id_play_date_mode_key;
+alter table public.scores add constraint scores_player_id_play_date_mode_key unique (player_id, play_date, mode);
 
 -- Nadie entra directo a las tablas: RLS sin policies = cerrado para anon/authenticated.
 alter table public.players enable row level security;
@@ -35,18 +47,29 @@ revoke all on public.players, public.scores from anon, authenticated;
 
 -- ───────────── lectura pública (lo que usa la web) ─────────────
 
+-- public_scores sigue siendo solo hardcore (logros, rachas y podio se calculan sobre esto)
 create or replace view public.public_scores as
 select p.name, s.play_date, s.score, s.ok, s.total, s.elapsed, s.daily_seen, s.submitted_at
 from public.scores s
 join public.players p on p.id = s.player_id
-where p.active;
+where p.active and s.mode = 'hardcore';
+
+-- impossible de los jueves, aparte
+create or replace view public.public_impossible as
+select p.name, s.play_date, s.score, s.ok, s.total, s.elapsed, s.daily_seen, s.submitted_at
+from public.scores s
+join public.players p on p.id = s.player_id
+where p.active and s.mode = 'impossible';
 
 create or replace view public.public_players as
 select name from public.players where active;
 
-grant select on public.public_scores, public.public_players to anon, authenticated;
+grant select on public.public_scores, public.public_impossible, public.public_players to anon, authenticated;
 
 -- ───────────── envío desde el script ─────────────
+
+-- la firma vieja (sin p_mode) se borra para que PostgREST no tenga dos candidatas
+drop function if exists public.submit_score(text, date, int, int, int, int, boolean, text);
 
 create or replace function public.submit_score(
     p_token      text,
@@ -56,7 +79,8 @@ create or replace function public.submit_score(
     p_total      int,
     p_elapsed    int,
     p_daily_seen boolean default false,
-    p_version    text default null
+    p_version    text default null,
+    p_mode       text default 'hardcore'      -- clientes viejos no lo mandan
 ) returns json
 language plpgsql
 security definer
@@ -66,10 +90,17 @@ declare
     v_player  bigint;
     v_now     timestamp := now() at time zone 'America/Argentina/Buenos_Aires';
     v_today   date := v_now::date;
+    v_mode    text := coalesce(p_mode, 'hardcore');
+    v_limit   int;
     v_ratio   numeric;
     v_expect  int;
     v_id      bigint;
 begin
+    if v_mode not in ('hardcore', 'impossible') then
+        raise exception 'bad mode: %', v_mode using errcode = 'P0001';
+    end if;
+    v_limit := case when v_mode = 'impossible' then 1800 else 900 end;
+
     select id into v_player from players
     where token_hash = encode(digest(coalesce(p_token, ''), 'sha256'), 'hex') and active;
     if v_player is null then
@@ -83,30 +114,33 @@ begin
     if extract(isodow from p_date) > 5 then
         raise exception 'weekend' using errcode = 'P0001';
     end if;
+    if v_mode = 'impossible' and extract(isodow from p_date) <> 4 then
+        raise exception 'impossible only on thursdays' using errcode = 'P0001';
+    end if;
 
     if p_total is null or p_total < 1 or p_ok is null or p_ok < 0 or p_ok > p_total
-       or p_elapsed is null or p_elapsed < 0 or p_elapsed > 900 then
+       or p_elapsed is null or p_elapsed < 0 or p_elapsed > v_limit then
         raise exception 'bad payload' using errcode = 'P0001';
     end if;
 
     -- misma fórmula que Puzzle.submit() en sync.py (se tolera ±2 por redondeo de segundos y .5)
     v_ratio  := p_ok::numeric / p_total;
-    v_expect := round(1000 * v_ratio) + round(300 * ((900 - p_elapsed)::numeric / 900) * v_ratio * v_ratio);
+    v_expect := round(1000 * v_ratio) + round(300 * ((v_limit - p_elapsed)::numeric / v_limit) * v_ratio * v_ratio);
     if p_score is null or abs(p_score - v_expect) > 2 then
         raise exception 'score mismatch (expected %)', v_expect using errcode = 'P0001';
     end if;
 
-    insert into scores (player_id, play_date, score, ok, total, elapsed, daily_seen, version)
-    values (v_player, p_date, p_score, p_ok, p_total, p_elapsed, coalesce(p_daily_seen, false), left(p_version, 32))
-    on conflict (player_id, play_date) do nothing
+    insert into scores (player_id, play_date, mode, score, ok, total, elapsed, daily_seen, version)
+    values (v_player, p_date, v_mode, p_score, p_ok, p_total, p_elapsed, coalesce(p_daily_seen, false), left(p_version, 32))
+    on conflict (player_id, play_date, mode) do nothing
     returning id into v_id;
 
     return json_build_object('status', case when v_id is null then 'duplicate' else 'ok' end);
 end;
 $$;
 
-revoke all on function public.submit_score(text, date, int, int, int, int, boolean, text) from public;
-grant execute on function public.submit_score(text, date, int, int, int, int, boolean, text) to anon, authenticated;
+revoke all on function public.submit_score(text, date, int, int, int, int, boolean, text, text) from public;
+grant execute on function public.submit_score(text, date, int, int, int, int, boolean, text, text) to anon, authenticated;
 
 -- ───────────── importación de historial (una sola vez por jugador, al cargar el token) ─────────────
 
@@ -164,7 +198,7 @@ begin
             insert into scores (player_id, play_date, score, ok, total, elapsed, daily_seen, version)
             values (v_player, v_date, v_score, v_ok, v_total, v_elapsed,
                     coalesce((v_item->>'p_daily_seen')::boolean, false), left(v_item->>'p_version', 32))
-            on conflict (player_id, play_date) do nothing
+            on conflict (player_id, play_date, mode) do nothing   -- el historial importado es solo hardcore
             returning id into v_id;
             if v_id is null then v_skipped := v_skipped + 1; else v_added := v_added + 1; end if;
         exception when others then

@@ -234,6 +234,17 @@
 
     <div class="board-wrap scroll"><table id="board"></table></div>
 
+    <div class="abajo imposible">
+      <section class="panel">
+        <h2><span>impossible · jueves</span><span id="imp-label"></span></h2>
+        <div id="imp-day"></div>
+      </section>
+      <section class="panel">
+        <h2><span>impossible · acumulado</span><span id="imp-count"></span></h2>
+        <div id="imp-total"></div>
+      </section>
+    </div>
+
     <div class="abajo">
       <section class="panel">
         <h2><span>récords</span><span>histórico</span></h2>
@@ -246,7 +257,7 @@
     </div>
 
     <footer>
-      <div><span class="flag">*</span> abrió el básico del día antes del hardcore · <s>tachado</s> = faltó alguien, ese día no suma</div>
+      <div><span class="flag">*</span> abrió el básico (o el experto, en impossible) antes de jugar · <s>tachado</s> = faltó alguien, ese día no suma</div>
       <div><kbd>s</kbd> <kbd>m</kbd> <kbd>t</kbd> vista · <kbd>←</kbd> <kbd>→</kbd> período · refresco cada 60 s</div>
     </footer>
   </div>
@@ -262,7 +273,7 @@ const { SUPABASE_URL, SUPABASE_KEY, TZ } = window.CONFIG;    // config.js
 
 const MONTHS = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DOW = ["L","M","X","J","V"];
-const state = { view: "week", offset: 0, scores: [], players: [] };
+const state = { view: "week", offset: 0, scores: [], imp: [], players: [] };
 
 // ── fechas: todo como "YYYY-MM-DD", matemática en UTC para no pelear con husos ──
 const todayAR = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(new Date());
@@ -297,8 +308,11 @@ async function load() {
   const err = document.getElementById("err");
   try {
     if (SUPABASE_URL.includes("TU-PROYECTO")) throw new Error("Falta configurar SUPABASE_URL y SUPABASE_KEY en index.html");
-    const [scores, players] = await Promise.all([api("public_scores", "&order=play_date.asc"), api("public_players")]);
-    state.scores = scores; state.players = players.map(p => p.name);
+    const [scores, players, imp] = await Promise.all([
+      api("public_scores", "&order=play_date.asc"), api("public_players"),
+      api("public_impossible", "&order=play_date.asc").catch(() => []),   // si todavía no corrió el schema nuevo
+    ]);
+    state.scores = scores; state.imp = imp; state.players = players.map(p => p.name);
     await Promise.all([AV.cargar([...state.players, ...scores.map(s => s.name)].map(AV.spriteDe)), Logros.cargar()]);
     err.style.display = "none";
     document.getElementById("m-sync").textContent = new Intl.DateTimeFormat("es-AR", { timeZone: TZ, hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date());
@@ -488,8 +502,45 @@ function render() {
     return `<div class="logro">${Logros.medalla(ev.id, 22)}<span class="txt"><a class="pl" href="${perfil(ev.name)}"><b>${esc(ev.name)}</b></a> · ${esc(d.nombre)}</span><span class="f">${shortDate(ev.fecha)}</span></div>`;
   }).join("") || `<div class="muted">todavía nadie desbloqueó logros</div>`;
 
+  renderImpossible();
+
   document.getElementById("m-players").textContent = state.players.length;
   document.getElementById("m-games").textContent = state.scores.length;
+}
+
+// ── impossible de los jueves: tabla aparte, no suma al hardcore ──
+function renderImpossible() {
+  const t = todayAR(), esJueves = parse(t).getUTCDay() === 4;
+  const dias = [...new Set(state.imp.map(s => s.play_date))].sort();
+  const ref = esJueves ? t : dias[dias.length - 1];
+  const delDia = state.imp.filter(s => s.play_date === ref).sort((a, b) => b.score - a.score || a.elapsed - b.elapsed);
+  const prox = addDays(t, (4 - parse(t).getUTCDay() + 7) % 7 || 7);
+  document.getElementById("imp-label").textContent = ref ? shortDate(ref) + (esJueves ? " · hoy" : "") : "";
+  let h = "";
+  if (!ref) h = `<div class="muted">el primero es el jueves ${shortDate(esJueves ? t : prox)}</div>`;
+  else if (!delDia.length) h = `<div class="muted">nadie jugó todavía</div>`;
+  h += delDia.map((s, i) => `<div class="hoy-row${i === 0 ? " first" : ""}" title="${s.ok}/${s.total} palabras · ${mmss(s.elapsed)}"><span class="who">${AV.avatar(s.name, {}, { anim: "espera", alto: 40 })}<a class="pl" href="${perfil(s.name)}"><span class="nm">${esc(s.name)}</span></a>${s.daily_seen ? ' <span class="flag">*</span>' : ""}</span><span class="v">${n(s.score)} <small class="muted">${s.ok}/${s.total}</small></span></div>`).join("");
+  if (esJueves) {
+    const faltan = state.players.filter(p => !delDia.some(s => s.name === p));
+    if (faltan.length) h += `${delDia.length ? '<div class="sep"></div>' : ""}<div class="muted">faltan:</div><div class="sleepers">${faltan.map(p => `<figure>${AV.avatar(p, { pendiente: true }, { pose: "sentado", anim: "dormido", alto: 40 })}<figcaption><a class="pl" href="${perfil(p)}"><span>${esc(p)}</span></a></figcaption></figure>`).join("")}</div>`;
+  } else if (ref) h += `<div class="sep"></div><div class="muted">próximo: jueves ${shortDate(prox)}</div>`;
+  document.getElementById("imp-day").innerHTML = h;
+
+  const by = new Map();
+  for (const s of state.imp) {
+    const a = by.get(s.name) ?? { name: s.name, total: 0, jueves: 0, best: 0, wins: 0 };
+    a.total += s.score; a.jueves++; a.best = Math.max(a.best, s.score);
+    by.set(s.name, a);
+  }
+  for (const d of dias) {
+    const ss = state.imp.filter(s => s.play_date === d), m = Math.max(...ss.map(s => s.score));
+    ss.filter(s => s.score === m).forEach(s => by.get(s.name).wins++);
+  }
+  const rows = [...by.values()].sort((a, b) => b.total - a.total || b.best - a.best);
+  document.getElementById("imp-count").textContent = dias.length ? `${dias.length} jueves` : "";
+  document.getElementById("imp-total").innerHTML = rows.length
+    ? rows.map((r, i) => `<div class="row${i === 0 ? " first" : ""}"><span class="n"><a class="pl" href="${perfil(r.name)}">${esc(r.name)}</a> <small class="muted">${r.jueves}j · ${r.wins}v · mejor ${n(r.best)}</small></span><span class="v">${n(r.total)}</span></div>`).join("")
+    : `<div class="muted">sin datos</div>`;
 }
 
 // medallas de un jugador para la tabla: las 3 más valiosas y "+N" si hay más
