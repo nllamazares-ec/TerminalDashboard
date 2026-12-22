@@ -1,30 +1,38 @@
-// Logros y medallas del crucigrama.
+// Logros del crucigrama: trofeos (lo muy difícil) y medallas de oro, plata y bronce.
 // Se calculan en el navegador a partir de public_scores (no hace falta tocar la base de datos).
-// Los usan index.html (columna "logros" y vitrina) y perfil.html (medallero).
+// Los usan index.html (al lado del nombre y "últimos desbloqueados") y perfil.html (estante y medallero).
 //
 // Para cambiar las reglas: editá DEFS (texto y nivel) y la función calcular() (condiciones).
-// Las imágenes: si existe avatars/medallas.png (hoja de 4×3 íconos, en el orden de DEFS) se usa esa;
-// si no, se dibujan íconos provisorios en pixel art.
+// Las imágenes: avatars/trofeos.png y avatars/medallas.png (las arma tools/sprites/medallas.py, en el orden
+// de DEFS); si falta alguna, se dibujan íconos provisorios en pixel art.
 (function (global) {
   "use strict";
 
-  // orden = posición en la hoja de medallas (izquierda a derecha, arriba a abajo)
+  // nivel = qué tan difícil es: define el dibujo y el orden (primero los trofeos).
+  // El orden dentro de los trofeos y dentro de las medallas es la posición en su hoja (izquierda a derecha, arriba a abajo).
   const DEFS = [
-    { id: "primera",   nombre: "Primera victoria",     nivel: "bronce", desc: "Ganar un día" },
-    { id: "racha3",    nombre: "Racha de 3",           nivel: "bronce", desc: "Ganar 3 días de juego seguidos" },
-    { id: "racha5",    nombre: "Racha de 5",           nivel: "plata",  desc: "Ganar 5 días de juego seguidos" },
-    { id: "racha10",   nombre: "Racha de 10",          nivel: "oro",    desc: "Ganar 10 días de juego seguidos" },
-    { id: "perfecto",  nombre: "Perfecto",             nivel: "plata",  desc: "Completar el 100% de las palabras" },
-    { id: "relampago", nombre: "Relámpago",            nivel: "oro",    desc: "100% en menos de 5 minutos" },
-    { id: "constante", nombre: "Constante",            nivel: "bronce", desc: "Jugar los 5 días hábiles de una semana" },
-    { id: "maraton",   nombre: "Maratón",              nivel: "oro",    desc: "Jugar 20 días de juego seguidos sin faltar" },
-    { id: "remontada", nombre: "Remontada",            nivel: "plata",  desc: "Ganar el día después de salir último" },
-    { id: "semana",    nombre: "Ganador de la semana", nivel: "plata",  desc: "Sumar más puntos en una semana completa" },
-    { id: "record",    nombre: "Récord histórico",     nivel: "oro",    desc: "Tener el mejor puntaje de todos" },
-    { id: "photo",     nombre: "Photo finish",         nivel: "plata",  desc: "Ganar un día por menos de 10 puntos" },
+    { id: "relampago",   nombre: "Relámpago",            nivel: "trofeo", desc: "100% en menos de 10 minutos" },
+    { id: "racha10",     nombre: "Racha de 10",          nivel: "trofeo", desc: "Ganar 10 días de juego seguidos" },
+    { id: "semperfecta", nombre: "Semana perfecta",      nivel: "trofeo", desc: "Ganar los 5 días hábiles de una semana" },
+    { id: "mes",         nombre: "Ganador del mes",      nivel: "trofeo", desc: "Sumar más puntos en un mes completo" },
+    { id: "record",      nombre: "Récord histórico",     nivel: "trofeo", desc: "Tener el mejor puntaje de todos" },
+    { id: "v50",         nombre: "50 victorias",         nivel: "trofeo", desc: "Ganar 50 días" },
+
+    { id: "semana",      nombre: "Ganador de la semana", nivel: "oro",    desc: "Sumar más puntos en una semana completa" },
+    { id: "perfecto",    nombre: "Perfecto",             nivel: "oro",    desc: "Completar el 100% de las palabras" },
+    { id: "racha5",      nombre: "Racha de 5",           nivel: "oro",    desc: "Ganar 5 días de juego seguidos" },
+    { id: "maraton",     nombre: "Maratón",              nivel: "oro",    desc: "Jugar 20 días de juego seguidos sin faltar" },
+    { id: "v25",         nombre: "25 victorias",         nivel: "oro",    desc: "Ganar 25 días" },
+    { id: "racha3",      nombre: "Racha de 3",           nivel: "plata",  desc: "Ganar 3 días de juego seguidos" },
+    { id: "remontada",   nombre: "Remontada",            nivel: "plata",  desc: "Ganar el día después de salir último" },
+    { id: "photo",       nombre: "Photo finish",         nivel: "plata",  desc: "Ganar un día por menos de 10 puntos" },
+    { id: "v10",         nombre: "10 victorias",         nivel: "plata",  desc: "Ganar 10 días" },
+    { id: "primera",     nombre: "Primera victoria",     nivel: "bronce", desc: "Ganar un día" },
+    { id: "constante",   nombre: "Constante",            nivel: "bronce", desc: "Jugar los 5 días hábiles de una semana" },
   ];
-  const POR_ID = Object.fromEntries(DEFS.map((d, i) => [d.id, { ...d, i }]));
-  const PESO = { oro: 3, plata: 2, bronce: 1 };
+  const TROFEOS = DEFS.filter(d => d.nivel === "trofeo"), MEDALLAS = DEFS.filter(d => d.nivel !== "trofeo");
+  const POR_ID = Object.fromEntries([TROFEOS, MEDALLAS].flatMap(g => g.map((d, i) => [d.id, { ...d, i }])));   // i: celda en su hoja
+  const PESO = { trofeo: 4, oro: 3, plata: 2, bronce: 1 };
 
   // ───────────────────────── fechas ("YYYY-MM-DD", en UTC) ─────────────────────────
   const parse = s => new Date(s + "T00:00:00Z");
@@ -68,7 +76,7 @@
     const dias = [...porDia.keys()].sort();             // "días de juego": fechas en que jugó alguien
     const nombres = [...new Set(validos.map(s => s.name))];
 
-    const ganados = {}, racha = {}, seguidos = {};
+    const ganados = {}, racha = {}, seguidos = {}, porSemana = {};   // porSemana: lunes → nombre → días hábiles ganados
     let ultimosAyer = new Set();
     for (const d of dias) {
       const ss = porDia.get(d).slice().sort((a, b) => b.score - a.score || a.elapsed - b.elapsed);
@@ -77,7 +85,13 @@
       for (const name of ganadores) {
         if (!ganados[name]) add(name, "primera", d);
         ganados[name] = (ganados[name] || 0) + 1;
+        for (const [n, id] of [[10, "v10"], [25, "v25"], [50, "v50"]]) if (ganados[name] === n) add(name, id, d);
         if (ultimosAyer.has(name)) add(name, "remontada", d);
+        if (d <= addDays(lunes(d), 4)) {
+          const sem = porSemana[lunes(d)] || (porSemana[lunes(d)] = {});
+          sem[name] = (sem[name] || 0) + 1;
+          if (sem[name] === 5) add(name, "semperfecta", d);
+        }
       }
       if (ganadores.size === 1 && ss.length > 1 && max - ss[1].score < 10) add(ss[0].name, "photo", d);
       for (const name of nombres) {
@@ -90,7 +104,7 @@
       for (const s of ss) {
         if (s.total > 0 && s.ok === s.total) {
           add(s.name, "perfecto", d);
-          if (s.elapsed < 300) add(s.name, "relampago", d);
+          if (s.elapsed < 600) add(s.name, "relampago", d);
         }
       }
       // último del día (con al menos 3 jugadores): si gana el siguiente día de juego, es remontada
@@ -120,6 +134,20 @@
       }
     }
 
+    // meses ya terminados: más puntos, solo con los días que suman (igual que la semana)
+    const meses = new Map();
+    for (const s of validos) {
+      const m = s.play_date.slice(0, 7);
+      if (m >= hoy.slice(0, 7) || (suma && !suma.has(s.play_date))) continue;
+      const t = meses.get(m) || meses.set(m, { ultimo: s.play_date, tot: {} }).get(m);
+      if (s.play_date > t.ultimo) t.ultimo = s.play_date;
+      t.tot[s.name] = (t.tot[s.name] || 0) + s.score;
+    }
+    for (const { ultimo, tot } of meses.values()) {
+      const max = Math.max(0, ...Object.values(tot));
+      if (max > 0) for (const [name, t] of Object.entries(tot)) if (t === max) add(name, "mes", ultimo);
+    }
+
     // récord histórico: quien tiene hoy el mejor puntaje
     const best = Math.max(0, ...validos.map(s => s.score));
     if (best > 0) for (const s of validos) if (s.score === best && !de[s.name]?.record) add(s.name, "record", s.play_date);
@@ -128,7 +156,7 @@
     return { de, eventos };
   }
 
-  // Medallas de un jugador, de la más valiosa a la menos (nivel y después la más reciente)
+  // Trofeos y medallas de un jugador, de la más valiosa a la menos (nivel y después la más reciente)
   function ordenadas(res, name) {
     const m = res.de[name] || {};
     return Object.entries(m).map(([id, r]) => ({ ...POR_ID[id], ...r }))
@@ -156,9 +184,13 @@
     semana: ["#.#.#", "#####", "#####", ".....", "....."],
     record: [".###.", "#####", ".###.", "..#..", "....."],
     photo: ["#.#..", "##.#.", "#.#..", "#....", "#...."],
+    v10: ["#.###", "#.#.#", "#.#.#", "#.#.#", "#.###"],
+    v25: ["##.##", ".#.#.", "##.##", "#...#", "##.##"],
   };
+  const COPA = ["mmmmmmmmmmm", "m.lmmmmmd.m", "m.lmmmmmd.m", ".mlmmmmmdm.", "...lmmmd...", "....mmm....", ".....m.....", ".....m.....", "....mmm....", "..ggggggg..", ".ggggggggg."];
   // medalla de 11×13: cinta (2 filas) + disco de 11×11 con el símbolo en el centro
   function mapa(id) {
+    if (POR_ID[id].nivel === "trofeo") return COPA;
     const rows = [];
     rows.push("...cc.cc...", "....ccc....");
     for (let y = 0; y < 11; y++) {
@@ -175,29 +207,36 @@
     return rows;
   }
 
-  // hoja de medallas real (avatars/medallas.png, 4×3 celdas): si está, reemplaza a los provisorios
-  let HOJA = null;
+  // hojas de imágenes reales (avatars/trofeos.png y avatars/medallas.png): si están, reemplazan a los provisorios
+  const HOJAS = {};
   function cargar(base = "avatars/") {
     const v = global.AVATARES_VERSION ? "?v=" + encodeURIComponent(global.AVATARES_VERSION) : "";
-    return new Promise(res => {
+    const una = (clave, archivo, cols, n) => new Promise(res => {
       const im = new Image();
-      im.onload = () => { HOJA = { src: im.src, w: im.naturalWidth / 4, h: im.naturalHeight / 3, aw: im.naturalWidth, ah: im.naturalHeight }; res(); };
+      im.onload = () => {
+        const aw = im.naturalWidth, ah = im.naturalHeight;
+        HOJAS[clave] = { src: im.src, cols, w: aw / cols, h: ah / Math.ceil(n / cols), aw, ah };
+        res();
+      };
       im.onerror = () => res();
-      im.src = base + "medallas.png" + v;
+      im.src = base + archivo + v;
     });
+    return Promise.all([una("trofeo", "trofeos.png", 3, TROFEOS.length), una("medalla", "medallas.png", 4, MEDALLAS.length)]);
   }
 
   function medalla(id, alto = 16, bloqueada = false) {
     const d = POR_ID[id];
     if (!d) return "";
-    const tit = ` title="${d.nombre} — ${d.desc}"`;
-    if (HOJA) {
-      const k = alto / HOJA.h, col = d.i % 4, fila = Math.floor(d.i / 4);
-      return `<span class="medalla${bloqueada ? " bloq" : ""}"${tit} style="width:${(HOJA.w * k).toFixed(1)}px;height:${alto}px;background:url('${HOJA.src}') ${(-col * HOJA.w * k).toFixed(1)}px ${(-fila * HOJA.h * k).toFixed(1)}px / ${(HOJA.aw * k).toFixed(1)}px ${(HOJA.ah * k).toFixed(1)}px no-repeat"></span>`;
+    const trofeo = d.nivel === "trofeo", H = HOJAS[trofeo ? "trofeo" : "medalla"];
+    const clase = `medalla${trofeo ? " trofeo" : ""}${bloqueada ? " bloq" : ""}`;
+    const tit = ` title="${trofeo ? "Trofeo: " : ""}${d.nombre} — ${d.desc}"`;
+    if (H) {
+      const k = alto / H.h, col = d.i % H.cols, fila = Math.floor(d.i / H.cols);
+      return `<span class="${clase}"${tit} style="width:${(H.w * k).toFixed(1)}px;height:${alto}px;background:url('${H.src}') ${(-col * H.w * k).toFixed(1)}px ${(-fila * H.h * k).toFixed(1)}px / ${(H.aw * k).toFixed(1)}px ${(H.ah * k).toFixed(1)}px no-repeat"></span>`;
     }
-    const svg = global.Avatares.pixelArte(mapa(id), METAL[bloqueada ? "gris" : d.nivel], alto, "medalla-svg");
-    return `<span class="medalla${bloqueada ? " bloq" : ""}"${tit}>${svg}</span>`;
+    const svg = global.Avatares.pixelArte(mapa(id), METAL[bloqueada ? "gris" : trofeo ? "oro" : d.nivel], alto, "medalla-svg");
+    return `<span class="${clase}"${tit}>${svg}</span>`;
   }
 
-  global.Logros = { DEFS, POR_ID, calcular, diasValidos, ordenadas, medalla, cargar };
+  global.Logros = { DEFS, TROFEOS, MEDALLAS, POR_ID, calcular, diasValidos, ordenadas, medalla, cargar };
 })(typeof window !== "undefined" ? window : globalThis);
