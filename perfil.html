@@ -58,7 +58,21 @@
   .card .lbl { padding: 6px 10px; font-size: 12px; color: var(--mid); display: flex; justify-content: space-between; gap: 6px; }
   .card[aria-pressed="true"] .lbl { color: var(--acc); }
   .card .lbl small { color: var(--dim); font-size: 11px; }
+  /* estante de trofeos */
+  .estante { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  .trf { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 10px 12px; text-align: center; border: 1px solid var(--line); border-radius: 8px; background: var(--tile); }
+  .trf.si { border-color: rgba(232, 176, 74, .45); background: radial-gradient(120px 90px at 50% 52px, rgba(232, 176, 74, .16), transparent), var(--tile); }
+  .trf .medalla { flex: none; image-rendering: pixelated; line-height: 0; }
+  .trf .medalla.bloq { filter: grayscale(1) brightness(.45); opacity: .6; }
+  .trf b { display: block; font-weight: 500; font-size: 12.5px; color: var(--mid); }
+  .trf.si b { color: #e8b04a; }
+  .trf small { display: block; color: var(--dim); font-size: 11px; line-height: 1.4; }
+  /* trofeos: brillo suave, para que se distingan de las medallas */
+  .trofeo:not(.bloq) { animation: brilla 2.8s ease-in-out infinite; }
+  @keyframes brilla { 0%, 100% { filter: drop-shadow(0 0 1px rgba(255, 208, 90, .25)); } 50% { filter: drop-shadow(0 0 5px rgba(255, 208, 90, .75)); } }
   /* medallero */
+  .medallero h3 { grid-column: 1 / -1; font-weight: 400; font-size: 11.5px; color: var(--dim); }
+  .medallero h3:not(:first-child) { margin-top: 8px; }
   .medallero { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
   .med { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--tile); }
   .med .medalla { flex: none; image-rendering: pixelated; line-height: 0; }
@@ -103,7 +117,7 @@
   .racha { display: inline-flex; align-items: center; gap: 3px; }
   .racha svg, .ico { display: inline-block; vertical-align: -2px; }
   .racha.r1, .racha.r2 { color: #ff9f5a; } .racha.r3 { color: #6fb0ff; } .racha.r4 { color: #b994ff; }
-  @media (prefers-reduced-motion: reduce) { .avt *, .cursor { animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .avt *, .cursor, .trofeo { animation: none !important; } }
 </style>
 </head>
 <body>
@@ -130,6 +144,11 @@
     </section>
 
     <section>
+      <h2><span>trofeos</span><span id="trf-count"></span></h2>
+      <div class="estante" id="estante"></div>
+    </section>
+
+    <section>
       <h2><span>medallas</span><span id="med-count"></span></h2>
       <div class="medallero" id="medallero"></div>
     </section>
@@ -149,8 +168,8 @@
 </div>
 
 <script src="avatars/engine.js?v=6"></script>
-<script src="avatars/players.js?v=7"></script>
-<script src="avatars/logros.js?v=5"></script>
+<script src="avatars/players.js?v=8"></script>
+<script src="avatars/logros.js?v=6"></script>
 <script src="config.js"></script>
 <script>
 const { SUPABASE_URL, SUPABASE_KEY, TZ } = window.CONFIG;
@@ -229,13 +248,20 @@ function render(scores, players) {
     row("crucigramas 100%", st.perfect.length) +
     row("más rápido 100%", st.fastest ? mmss(st.fastest.elapsed) : "—");
 
-  // medallero: todas las medallas, las ganadas a color (con cuántas veces y desde cuándo) y el resto en gris
+  // estante y medallero: lo ganado a color (con cuántas veces y desde cuándo) y lo que falta en gris, con qué hay que hacer
   const LG = Logros.calcular(scores, todayAR(), players), mias = LG.de[nombre] || {};
-  $("med-count").textContent = `${Object.keys(mias).length} de ${Logros.DEFS.length}`;
-  $("medallero").innerHTML = Logros.DEFS.map(d => {
+  const cuenta = defs => `${defs.filter(d => mias[d.id]).length} de ${defs.length}`;
+  const veces = r => r && r.veces > 1 ? ` ×${r.veces}` : "";
+  $("trf-count").textContent = cuenta(Logros.TROFEOS);
+  $("estante").innerHTML = Logros.TROFEOS.map(d => {
     const r = mias[d.id];
-    return `<div class="med${r ? "" : " bloq"}">${Logros.medalla(d.id, 32, !r)}<div><b>${esc(d.nombre)}</b><small>${r ? `${d.nivel} · desde ${shortDate(r.primera)}` : esc(d.desc)}</small></div>${r && r.veces > 1 ? `<span class="veces">×${r.veces}</span>` : ""}</div>`;
+    return `<div class="trf${r ? " si" : ""}">${Logros.medalla(d.id, 72, !r)}<div><b>${esc(d.nombre)}${veces(r)}</b><small>${r ? `desde ${shortDate(r.primera)}` : esc(d.desc)}</small></div></div>`;
   }).join("");
+  $("med-count").textContent = cuenta(Logros.MEDALLAS);
+  $("medallero").innerHTML = ["oro", "plata", "bronce"].map(nivel => `<h3>${nivel}</h3>` + Logros.MEDALLAS.filter(d => d.nivel === nivel).map(d => {
+    const r = mias[d.id];
+    return `<div class="med${r ? "" : " bloq"}">${Logros.medalla(d.id, 32, !r)}<div><b>${esc(d.nombre)}</b><small>${r ? `desde ${shortDate(r.primera)}` : esc(d.desc)}</small></div>${r && r.veces > 1 ? `<span class="veces">×${r.veces}</span>` : ""}</div>`;
+  }).join("")).join("");
 
   $("games").innerHTML = `<thead><tr><th>fecha</th><th class="num">pts</th><th class="num">palabras</th><th class="num">tiempo</th><th class="num">puesto</th></tr></thead><tbody>` +
     (st.mine.slice(0, 10).map(s => {
