@@ -107,15 +107,9 @@ begin
         raise exception 'invalid token' using errcode = 'P0001';
     end if;
 
-    -- solo el crucigrama de hoy (con 30 min de gracia pasada la medianoche)
-    if not (p_date = v_today or (p_date = v_today - 1 and v_now::time < time '00:30')) then
+    -- hoy o posterior, cualquier día de la semana y cualquier modo; fechas pasadas no
+    if p_date is null or p_date < v_today then
         raise exception 'date out of window: %', p_date using errcode = 'P0001';
-    end if;
-    if extract(isodow from p_date) > 5 then
-        raise exception 'weekend' using errcode = 'P0001';
-    end if;
-    if v_mode = 'impossible' and extract(isodow from p_date) <> 4 then
-        raise exception 'impossible only on thursdays' using errcode = 'P0001';
     end if;
 
     if p_total is null or p_total < 1 or p_ok is null or p_ok < 0 or p_ok > p_total
