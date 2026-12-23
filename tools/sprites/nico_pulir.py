@@ -4,6 +4,7 @@
   - se borran los efectos que quedaron rotos (rayitas y polvo de pocos píxeles)
   - se corrige en horizontal los cuadros donde el cuerpo quedó corrido (el alineado automático toma el píxel
     de más a la izquierda, que puede ser papel picado o un pie en el aire)
+  - se aclara la piel (TONO)
   - los cuadros de salto se apoyan en el piso: la altura la pone el motor, de forma continua
 
 Uso:  python nico_pulir.py salida/nico
@@ -25,10 +26,34 @@ FIGURA = 150                                       # píxeles: de ahí para arri
 # marrones del pelo en nico.png, de oscuro a claro: (luminosidad del rojizo, color)
 PELO = [(0, (24, 14, 14)), (45, (58, 34, 28)), (70, (84, 50, 37)), (105, (124, 76, 50)), (150, (158, 102, 66))]
 PIEL = np.array([226, 134, 80.])
+# tono de piel: color que sale de pixelize.py → color final (se cambia acá para aclararla u oscurecerla)
+TONO = {
+    (247, 147, 87): (255, 214, 168), (226, 130, 78): (252, 200, 150), (225, 116, 77): (246, 189, 140),
+    (193, 129, 100): (222, 170, 134), (195, 116, 69): (218, 156, 110), (203, 94, 57): (224, 158, 112),
+    (190, 108, 76): (214, 152, 108), (192, 86, 69): (206, 138, 104), (187, 81, 84): (200, 128, 104), (151, 69, 67): (164, 98, 78),
+}
 OCHO = np.ones((3, 3))
 
 
 def luz(c): return c @ np.array([.3, .59, .11])
+
+
+def aclarar_piel(a):
+    a = a.copy(); c = a[..., :3].astype(int).copy(); vis = a[..., 3] > 0
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    es = lambda color: vis & (np.abs(c - color).max(-1) <= 3)
+    piel = es((226, 130, 78)) | es((225, 116, 77)) | es((247, 147, 87))
+    lab, n = nd.label(piel, OCHO)
+    piel &= nd.sum(piel, lab, range(n + 1))[lab] >= 8
+    # los brillos del pelo usan los mismos colores que las sombras de la piel: no se tocan los que están
+    # rodeados de pelo (la mancha marrón grande de más arriba; más abajo puede haber un libro) y lejos de la piel
+    marron = vis & (r > g) & (g > b) & (r < 180) & (r - b > 25)
+    lab, n = nd.label(marron, OCHO)
+    grandes = [i + 1 for i, t in enumerate(nd.sum(marron, lab, range(1, n + 1))) if t >= 60]
+    pelo = lab == min(grandes, key=lambda i: np.where(lab == i)[0].min()) if grandes else np.zeros_like(vis)
+    brillo = nd.binary_closing(np.pad(pelo, 4), OCHO, iterations=3)[4:-4, 4:-4] & ~nd.binary_dilation(piel, OCHO, iterations=2)
+    for viejo, nuevo in TONO.items(): a[..., :3][es(viejo) & ~brillo] = nuevo
+    return a
 
 
 def limpiar(a, solo_figuras=False, al_piso=False, dx=0):
@@ -76,5 +101,5 @@ if __name__ == '__main__':
         i = int(num) - 1 if num.isdigit() else -1
         im = limpiar(np.array(Image.open(f).convert('RGBA')), i in SIN_EFECTOS.get(anim, ()), i in AL_PISO.get(anim, ()),
                      MOVER.get(anim, {}).get(i, 0))
-        Image.fromarray(im, 'RGBA').save(f, optimize=True)
+        Image.fromarray(aclarar_piel(im), 'RGBA').save(f, optimize=True)
     print(f'{base}: limpio')
