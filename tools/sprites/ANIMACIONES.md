@@ -28,6 +28,10 @@ personajes del tablero (Andy, Dante, Fran, Nico). Seguí los pasos en orden.
 | `dormido` (+ pose `sentado`) | "faltan:", los que todavía no jugaron |
 | todas | el perfil (`perfil.html`) las muestra todas |
 
+El podio y el personaje grande del perfil se ven en 3D (punto 9). Las de pixel art se siguen usando en «hoy», «faltan», la
+tabla y las tarjetas del perfil, y en el podio y el perfil cuando el equipo no puede mostrar 3D. **Si cambia una animación,
+hay que cambiarla en los dos lados**, con el mismo nombre.
+
 Poses fijas (cuadro suelto): `parado`, `caminando` (opcional), `festejo`, `sentado`.
 
 ## 2. Pedir la hoja de sprites a la IA de imágenes
@@ -163,3 +167,50 @@ Levantar un servidor estático en la raíz del proyecto (p. ej. `python -m http.
 - Mensaje en español, con prefijo `feat:` o `fix:`.
 - El repo original (`nllamazares-ec/TerminalDashboard`) no acepta push directo: se pushea la rama al fork
   (`fork` → `frandiaz99/TerminalDashboard`) y se abre un pull request hacia `main`.
+
+## 9. Los personajes en 3D
+
+Usan Three.js desde un CDN (versión fija, en el `importmap` de `index.html` y `perfil.html`), sin build. Las reglas del
+punto 0 valen igual.
+
+### Qué hay en `avatars/3d/`
+
+| Archivo | Qué es |
+|---|---|
+| `tablero.js` | lo que usan las páginas: `podio3D` y `perfil3D` (cámara, giro, entrada, equipos lentos) |
+| `elenco.js` | la lista de personajes, con el mismo nombre que su carpeta en `avatars/sprites/` |
+| `<personaje>.js` | la forma y los colores, y `podio`: qué animación le toca en cada puesto |
+| `<personaje>_clips.js` | sus animaciones |
+| `cuerpo.js`, `actor.js`, `animador.js` | lo común: el cuerpo, cómo se mueve y cómo se reproducen las animaciones |
+| `formas.js`, `voxel.js`, `modelos.js` | arman las formas, las pasan a cubitos y las guardan o leen |
+| `fisica.js`, `efectos.js`, `podio.js`, `motor.js` | líquidos, pelo y partículas; rayos y notas; el podio; la escena |
+| `modelos.bin` | las formas ya calculadas en cubitos. **Se genera, no se edita** |
+
+### Cambiar una animación
+
+Cada una es un `clip([...])` con pasos: `ms` (duración), `mov` (los mismos movimientos del punto 4), la pose y, si hace falta,
+`al` (algo que pasa una vez) y `cada` (algo que se repite). Lo que un paso no nombra queda como estaba, y después del último
+el cuerpo vuelve solo a la pose del primero: así cierra el bucle. No hace falta generar nada.
+
+### Cambiar una forma o un color
+
+1. Tocar `<personaje>.js`.
+2. Levantar el servidor (punto 7), abrir `http://localhost:8000/tools/3d/hornear.html`, esperar a que diga «listo» y descargar
+   `modelos.bin` a `avatars/3d/`. Si no se hace, se sigue viendo la forma anterior.
+
+### Sumar un personaje
+
+1. Primero, los sprites (puntos 2 a 6): el resto de la página los necesita.
+2. Crear `<personaje>.js` y `<personaje>_clips.js` tomando como base los de Andy, con las cinco animaciones y **los mismos
+   nombres que en su atlas** (la que falte se ve en pixel art en el perfil).
+3. Agregarlo en `elenco.js` y generar `modelos.bin`.
+
+Mientras no tenga modelo, el podio se ve entero en pixel art los días que esté entre los cuatro primeros, para no mezclar
+estilos.
+
+### Antes de subirlo
+
+- Subir el `?v=` de `avatars/3d/tablero.js` en `index.html` y en `perfil.html` (el mismo en las dos). También renueva
+  `modelos.bin`; los demás archivos de la carpeta los renueva el navegador según su caché.
+- Si cambian las medidas o los colores del podio en `avatars/engine.js`, copiarlos en `avatars/3d/podio.js`.
+- Para probar el respaldo en pixel art: en las herramientas del navegador, bloquear `cdn.jsdelivr.net` y recargar.
