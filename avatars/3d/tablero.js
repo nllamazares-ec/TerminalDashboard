@@ -96,7 +96,8 @@ export async function podio3D(caja, { alFallar = () => {}, alMover = () => {} } 
   Object.assign(e.sol.shadow.camera, { left: -150, right: 150, top: 110, bottom: -70, far: 330 }); e.sol.shadow.camera.updateProjectionMatrix();
   e.sol.position.y += 20; e.sol.target.position.set(0, 20, 0);
   s.giro = girar(e.renderer.domElement, { tope: .87 });
-  let reloj = 0, puestos = [], donde = [];
+  e.camera.far = 1200; e.camera.updateProjectionMatrix();       // en un cuadro angosto se aleja mucho
+  let reloj = 0, puestos = [], donde = [], ancho = 0;
   s.avanzar = dt => {
     podio.tic(reloj += dt);
     for (const { p, x, y, lugar } of puestos) {
@@ -116,7 +117,7 @@ export async function podio3D(caja, { alFallar = () => {}, alMover = () => {} } 
     const mirar = k => { e.camera.position.set(sin(a) * d + k, 78 + k, cos(a) * d); e.camera.lookAt(0, 54, 0); e.camera.updateMatrixWorld(); };
     mirar(0);
     const xs = [1, 2, 3, 4].map(l => (V.set(LUGARES[l][0], 0, 16).project(e.camera).x + 1) / 2);
-    if (xs.some((x, i) => !(abs(x - donde[i]) < .001))) { donde = xs; alMover({ 1: xs[0], 2: xs[1], 3: xs[2], 4: xs[3] }); }
+    if (ancho !== e.renderer.domElement.width || xs.some((x, i) => abs(x - donde[i]) > .001)) { donde = xs; ancho = e.renderer.domElement.width; alMover({ 1: xs[0], 2: xs[1], 3: xs[2], 4: xs[3] }); }
     if (!quieto) mirar(sacudon(s.activos));
   };
   return {

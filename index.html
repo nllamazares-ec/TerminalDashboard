@@ -187,8 +187,8 @@
   .podio h2 span:last-child { order: 2; }
   .podio-scene { width: 100%; max-width: 870px; margin: 0 auto; }
   /* el podio en 3D; el de pixel art queda para cuando el equipo no puede (ver podio3D, más abajo) */
-  .podio-3d { aspect-ratio: 2; }
-  .podio-3d canvas { display: block; }
+  .podio-3d { position: relative; aspect-ratio: 2; }
+  .podio-3d canvas { position: absolute; inset: 0; }             /* si no, su alto estira la caja */
   .podio-scene:not(.en3d) .podio-3d, .podio-scene.en3d #podio { display: none; }
   .podio-svg { display: block; width: 100%; height: auto; overflow: visible; }
   .plabels { display: grid; grid-template-columns: 6fr 56fr 56fr 56fr 4fr 110fr 2fr; margin-top: 6px; font-size: 12px; text-align: center; }
@@ -432,9 +432,12 @@ const podio3D = { cargando: true, vista: null, hay: null, puestos: null };
   setTimeout(() => { if (podio3D.cargando) { podio3D.cargando = false; redibujar(); } }, 6000);
   import("./avatars/3d/tablero.js?v=1").then(async m => {
     podio3D.vista = await m.podio3D($("podio-3d"), { alFallar: sin3D, alMover: x => {
-      const css = $("plabels").style, orden = [x[2], x[1], x[3], x[4]];
-      for (const l in x) css.setProperty("--x" + l, (x[l] * 100).toFixed(2) + "%");
-      css.setProperty("--gap", (Math.min(...orden.slice(1).map((v, i) => v - orden[i])) * 100).toFixed(2) + "%");
+      // de izquierda a derecha están el 2.º, el 1.º, el 3.º y el 4.º; en pantallas chicas, al girarlo, se separan para no pisarse
+      const css = $("plabels").style, orden = [2, 1, 3, 4], va = orden.map(l => x[l]), minimo = 46 / $("podio-3d").clientWidth;
+      va.forEach((v, i) => { if (i) va[i] = Math.max(v, va[i - 1] + minimo); });
+      const corrido = va.reduce((a, v, i) => a + v - x[orden[i]], 0) / 4;
+      va.forEach((v, i) => css.setProperty("--x" + orden[i], ((v - corrido) * 100).toFixed(2) + "%"));
+      css.setProperty("--gap", (Math.min(...va.slice(1).map((v, i) => v - va[i])) * 100).toFixed(2) + "%");
     } });
     podio3D.hay = m.hay3D; podio3D.cargando = false; redibujar();
   }).catch(e => sin3D(e.message));
