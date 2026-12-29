@@ -34,6 +34,10 @@
 //  transparente y mirando a la derecha. Se agrega en MASCOTAS, más abajo, y aparece
 //  a los pies del personaje.
 //
+//  3D: en el podio y en el perfil, los personajes que tienen modelo en avatars/3d/elenco.js se ven en 3D. El modelo se
+//  busca por el nombre de la carpeta de sprites. No es obligatorio: si alguno de los cuatro primeros no tiene, ese día el
+//  podio se ve entero en pixel art. Cómo sumar o cambiar uno: tools/sprites/ANIMACIONES.md, punto 9.
+//
 //  La corona, las medallas, la estrella, el rayo, la lamparita y los zzz no van en las
 //  imágenes: los agrega el tablero según lo que pasa cada día.
 // ─────────────────────────────────────────────────────────────────────────────

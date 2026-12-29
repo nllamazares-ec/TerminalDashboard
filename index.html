@@ -6,6 +6,14 @@
 <title>replica · leaderboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<!-- solo lo usan los personajes en 3D (avatars/3d/); si no carga, la página muestra los de pixel art -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+} }
+</script>
 <style>
   :root {
     --bg: #0d0f12;
@@ -178,12 +186,20 @@
   .podio h2::after { content: ""; flex: 1; height: 1px; background: var(--line); order: 1; }
   .podio h2 span:last-child { order: 2; }
   .podio-scene { width: 100%; max-width: 870px; margin: 0 auto; }
+  /* el podio en 3D; el de pixel art queda para cuando el equipo no puede (ver podio3D, más abajo) */
+  .podio-3d { position: relative; aspect-ratio: 2; }
+  .podio-3d canvas { position: absolute; inset: 0; }             /* si no, su alto estira la caja */
+  .podio-scene:not(.en3d) .podio-3d, .podio-scene.en3d #podio { display: none; }
   .podio-svg { display: block; width: 100%; height: auto; overflow: visible; }
   .plabels { display: grid; grid-template-columns: 6fr 56fr 56fr 56fr 4fr 110fr 2fr; margin-top: 6px; font-size: 12px; text-align: center; }
   .plabels div { display: flex; flex-direction: column; min-width: 0; }
   .plabels b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .plabels span { color: var(--mid); font-variant-numeric: tabular-nums; }
   .plabels .first b, .plabels .first span { color: var(--acc); }
+  /* en 3D cada nombre sigue a su bloque: --x1 a --x4 son los lugares y --gap lo que entra entre dos */
+  .en3d .plabels { position: relative; height: 3.3em; margin-top: 0; overflow: hidden; }
+  .en3d .plabels div { position: absolute; width: var(--gap, 20%); transform: translateX(-50%); left: var(--x); }
+  .en3d .plabels div:empty { display: none; }
   .racha { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .racha svg, .ico { display: inline-block; vertical-align: -2px; }
   .racha.r1, .racha.r2 { color: #ff9f5a; } .racha.r3 { color: #6fb0ff; } .racha.r4 { color: #b994ff; }
@@ -234,7 +250,7 @@
     <div class="arriba">
       <section class="podio" aria-labelledby="podio-title">
         <h2 id="podio-title"><span>podio</span><span id="podio-label"></span></h2>
-        <div class="podio-scene"><div id="podio"></div><div class="plabels" id="plabels"></div></div>
+        <div class="podio-scene en3d" id="podio-scene"><div class="podio-3d" id="podio-3d" role="img" aria-label="Podio del día"></div><div id="podio"></div><div class="plabels" id="plabels"></div></div>
       </section>
       <section class="panel podio">
         <h2><span>hoy</span><span id="today-label"></span></h2>
@@ -274,7 +290,7 @@
 </div>
 
 <script src="avatars/engine.js?v=6"></script>
-<script src="avatars/players.js?v=9"></script>
+<script src="avatars/players.js?v=10"></script>
 <script src="avatars/logros.js?v=6"></script>
 <script src="config.js"></script>
 <script>
@@ -406,18 +422,53 @@ function logros() {
   return { ref, today: t, weekend, top: refScores.slice(0, 4), estado };
 }
 
+// ── podio en 3D ──
+// Mientras carga queda el lugar reservado. Si tarda más de 6 s se ve el de pixel art hasta que termine; y si el equipo no
+// puede (sin WebGL, sin acceso al CDN, muy lento…), queda ese. También si en el top 4 hay alguien sin modelo 3D.
+const podio3D = { cargando: true, vista: null, hay: null, puestos: null };
+{
+  const $ = id => document.getElementById(id), redibujar = () => renderPodio(logros());
+  const sin3D = motivo => { console.warn("podio en pixel art:", motivo); podio3D.cargando = false; podio3D.vista = null; redibujar(); };
+  setTimeout(() => { if (podio3D.cargando) { podio3D.cargando = false; redibujar(); } }, 6000);
+  import("./avatars/3d/tablero.js?v=1").then(async m => {
+    podio3D.vista = await m.podio3D($("podio-3d"), { alFallar: sin3D, alMover: x => {
+      // de izquierda a derecha están el 2.º, el 1.º, el 3.º y el 4.º; en pantallas chicas, al girarlo, se separan para no pisarse
+      const css = $("plabels").style, orden = [2, 1, 3, 4], va = orden.map(l => x[l]), minimo = 46 / $("podio-3d").clientWidth;
+      va.forEach((v, i) => { if (i) va[i] = Math.max(v, va[i - 1] + minimo); });
+      const corrido = va.reduce((a, v, i) => a + v - x[orden[i]], 0) / 4;
+      va.forEach((v, i) => css.setProperty("--x" + orden[i], ((v - corrido) * 100).toFixed(2) + "%"));
+      css.setProperty("--gap", (Math.min(...va.slice(1).map((v, i) => v - va[i])) * 100).toFixed(2) + "%");
+    } });
+    podio3D.hay = m.hay3D; podio3D.cargando = false; redibujar();
+  }).catch(e => sin3D(e.message));
+}
+// devuelve si el podio se ve en 3D (o está por verse)
+function renderPodio3D(top) {
+  const ids = [0, 1, 2, 3].map(i => top[i] ? AV.spriteDe(top[i].name) : null), quienes = ids.filter((_, i) => top[i]);
+  const va = podio3D.cargando || !!podio3D.vista && quienes.every(podio3D.hay) && new Set(quienes).size === quienes.length;
+  document.getElementById("podio-scene").classList.toggle("en3d", va);
+  if (!va || !podio3D.vista) return va;
+  if (podio3D.puestos !== ids.join()) {                        // solo si cambió algo: si no, el refresco reiniciaría las animaciones
+    podio3D.puestos = ids.join();
+    podio3D.vista.mostrar(ids, { entrada: !renderPodio.yaEntro });
+    if (top.length) renderPodio.yaEntro = true;
+  }
+  return true;
+}
+
 function renderPodio(L) {
-  const medalla = ["", "plata", "bronce"];
-  document.getElementById("podio").innerHTML = AV.podioSVG([0, 1, 2, 3].map(i => {
+  const medalla = ["", "plata", "bronce"], en3D = renderPodio3D(L.top);
+  if (!en3D) document.getElementById("podio").innerHTML = AV.podioSVG([0, 1, 2, 3].map(i => {
     const s = L.top[i];
     if (!s) return null;
     const e = L.estado(s.name);
     return { nombre: s.name, estado: { ...e, pendiente: false, medalla: medalla[i] || undefined } };
   }), { entrada: !renderPodio.yaEntro && L.top.length > 0 });
-  if (L.top.length) renderPodio.yaEntro = true;      // la caída al podio se ve una sola vez
+  if (!en3D && L.top.length) renderPodio.yaEntro = true;      // la caída al podio se ve una sola vez
   const lab = i => {
     const s = L.top[i];
-    return s ? `<div class="${i === 0 ? "first" : ""}"><b><a class="pl" href="${perfil(s.name)}">${esc(s.name)}</a>${s.daily_seen ? ' <span class="flag">*</span>' : ""}</b><span>${n(s.score)}</span></div>` : `<div><b class="muted">—</b><span></span></div>`;
+    const x = `style="--x: var(--x${i + 1})"`;
+    return s ? `<div ${x} class="${i === 0 ? "first" : ""}"><b><a class="pl" href="${perfil(s.name)}">${esc(s.name)}</a>${s.daily_seen ? ' <span class="flag">*</span>' : ""}</b><span>${n(s.score)}</span></div>` : `<div ${x}><b class="muted">—</b><span></span></div>`;
   };
   document.getElementById("plabels").innerHTML = `<div></div>${lab(1)}${lab(0)}${lab(2)}<div></div>${lab(3)}<div></div>`;
   const dn = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"][parse(L.ref).getUTCDay()];

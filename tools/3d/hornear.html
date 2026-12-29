@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>hornear modelos 3D</title>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+} }
+</script>
+</head>
+<body style="font: 14px/1.6 monospace; padding: 24px">
+<p>Calcula los modelos en cubitos y los guarda en <b>avatars/3d/modelos.bin</b>. Hay que hacerlo cada vez que cambia la forma o el color de un personaje.</p>
+<p id="estado">calculando…</p>
+<script type="module">
+import { ELENCO } from "../../avatars/3d/elenco.js";
+import { cubicar } from "../../avatars/3d/voxel.js";
+import { empacar } from "../../avatars/3d/modelos.js";
+const estado = document.getElementById("estado"), modelos = {}, t0 = performance.now();
+try {
+  for (const crear of Object.values(ELENCO)) for (const [nombre, c] of Object.entries(crear().cuerpos)) modelos[nombre] = cubicar(c, .5);
+  const datos = await empacar(modelos), a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([datos])); a.download = "modelos.bin"; a.textContent = "descargar modelos.bin";
+  estado.textContent = `listo en ${((performance.now() - t0) / 1000).toFixed(1)} s · ${Math.round(datos.byteLength / 1024)} KB · ${Object.entries(modelos).map(([n, m]) => `${n} ${m.mallas.reduce((s, x) => s + x.caras.dir.length * 2, 0)} triángulos`).join(", ")} · `;
+  estado.append(a); window.horneado = datos;
+} catch (x) { estado.textContent = "error: " + x.message; window.fallo = x.stack; throw x; }
+</script>
+</body>
+</html>

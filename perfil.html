@@ -6,6 +6,14 @@
 <title>replica · perfil</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<!-- solo lo usan los personajes en 3D (avatars/3d/); si no carga, la página muestra los de pixel art -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+} }
+</script>
 <style>
   :root {
     --bg: #0d0f12; --win: #111418; --bar: #161a1f; --line: #23282f; --line-soft: #1a1e24; --tile: #14181d;
@@ -43,7 +51,12 @@
   .stage { position: relative; display: grid; place-items: end center; min-height: 300px; padding: 28px 16px 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--tile); overflow: hidden; }
   .stage::after { content: ""; position: absolute; left: 12%; right: 12%; bottom: 16px; height: 6px; border-radius: 50%; background: rgba(0,0,0,.45); }
   .stage .avt { z-index: 1; }
-  .stage .cap { position: absolute; left: 12px; top: 8px; font-size: 11.5px; color: var(--dim); }
+  /* en 3D el personaje ocupa todo el escenario; el de pixel art queda para las poses y para cuando el equipo no puede */
+  .stage-3d { position: absolute; inset: 0; }
+  .stage-3d canvas { display: block; }
+  #stage-2d { display: grid; }
+  .stage:not(.en3d) .stage-3d, .stage.en3d #stage-2d, .stage.en3d::after { display: none; }
+  .stage .cap { position: absolute; z-index: 1; pointer-events: none; left: 12px; top: 8px; font-size: 11.5px; color: var(--dim); }
   .stats { display: flex; flex-direction: column; }
   .stat { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
   .stat .v { color: var(--fg); font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 6px; }
@@ -134,7 +147,7 @@
     <div class="err" id="err"></div>
 
     <section class="hero">
-      <div class="stage" id="stage"><span class="cap" id="stage-cap"></span></div>
+      <div class="stage en3d" id="stage"><div class="stage-3d" id="stage-3d" role="img" aria-label="Personaje en 3D"></div><div id="stage-2d"></div><span class="cap" id="stage-cap"></span></div>
       <div class="stats" id="stats"></div>
     </section>
 
@@ -168,7 +181,7 @@
 </div>
 
 <script src="avatars/engine.js?v=6"></script>
-<script src="avatars/players.js?v=9"></script>
+<script src="avatars/players.js?v=10"></script>
 <script src="avatars/logros.js?v=6"></script>
 <script src="config.js"></script>
 <script>
@@ -213,6 +226,29 @@ function stats(scores) {
   return { mine, ganados, racha, maxRacha, total, best, perfect, fastest, esRecord: best && best.score === record, place, winners };
 }
 
+// ── personaje en 3D ──
+// Igual que el podio de index.html: mientras carga queda el lugar vacío, si tarda más de 6 s se ve el de pixel art hasta que
+// termine, y si el equipo no puede o el personaje no tiene modelo, queda ese. Las poses quietas son siempre en pixel art.
+const stage3D = { cargando: true, vista: null, animando: null };
+function cargarStage3D() {
+  const sin3D = motivo => { if (motivo) console.warn("personaje en pixel art:", motivo); stage3D.cargando = false; stage3D.vista = null; renderAvatarArea(); };
+  setTimeout(() => { if (stage3D.cargando) { stage3D.cargando = false; renderAvatarArea(); } }, 6000);
+  import("./avatars/3d/tablero.js?v=1").then(async m => {
+    const id = AV.spriteDe(nombre);
+    if (!m.hay3D(id)) return sin3D();
+    stage3D.vista = await m.perfil3D($("stage-3d"), id, { alFallar: sin3D });
+    stage3D.cargando = false; renderAvatarArea();
+  }).catch(e => sin3D(e.message));
+}
+// devuelve si lo elegido se ve en 3D (o está por verse)
+function renderStage3D(key) {
+  const [tipo, cual] = key.split(":"), va = tipo === "anim" && (stage3D.cargando || !!stage3D.vista?.tiene(cual));
+  $("stage").classList.toggle("en3d", va);
+  if (va && stage3D.vista && stage3D.animando !== cual) stage3D.vista.animar(cual);
+  if (stage3D.vista) stage3D.animando = va ? cual : null;
+  return va;
+}
+
 function renderAvatarArea(st) {
   const anims = AV.animaciones(nombre);
   const items = [
@@ -222,7 +258,9 @@ function renderAvatarArea(st) {
   ];
   if (!elegido || !items.some(i => i.key === elegido)) elegido = items[0].key;
   const cur = items.find(i => i.key === elegido);
-  $("stage").innerHTML = `<span class="cap">${esc(cur.titulo)}</span>` + cur.html(190);
+  const en3D = renderStage3D(cur.key);
+  $("stage-cap").textContent = cur.titulo;
+  $("stage-2d").innerHTML = en3D ? "" : cur.html(190);
   $("cards").innerHTML = items.map(i => `<button class="card" data-k="${esc(i.key)}" aria-pressed="${i.key === elegido}"><span class="pic">${i.html(i.ancho ? Math.min(96, Math.floor(132 / i.ancho)) : 96)}</span><span class="lbl">${esc(i.titulo)}<small>${i.tipo}</small></span></button>`).join("");
   const np = AV.posesDe(nombre).length;
   $("anim-count").textContent = anims.length ? `${anims.length} animaciones · ${np} poses` : `${np} poses · este personaje todavía no tiene animaciones`;
@@ -288,6 +326,7 @@ $("cards").addEventListener("click", e => {
     if (!players.includes(nombre) && !scores.some(s => s.name === nombre)) throw new Error(`No hay ningún jugador llamado "${nombre}".`);
     await Promise.all([AV.cargar([...players, nombre].map(AV.spriteDe)), Logros.cargar()]);
     render(scores, players);
+    cargarStage3D();
   } catch (e) {
     $("err").textContent = "error: " + e.message; $("err").style.display = "block";
   }
