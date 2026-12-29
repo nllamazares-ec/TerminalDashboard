@@ -96,11 +96,16 @@ function confeti(n = 54) {
 // ───────────────────────── podio ─────────────────────────
 // Está fijo, centrado en x = 0 y con el pasto en y = 0; cada personaje va a su lugar (LUGARES).
 export function crearPodio() {
-  const grupo = new THREE.Group(), papeles = confeti();
-  grupo.add(...BLOCKS.map(bloque), pasto(), papeles.malla);
+  const grupo = new THREE.Group(), papeles = confeti(), bloques = BLOCKS.map(bloque);
+  grupo.add(...bloques, pasto(), papeles.malla);
   papeles.tic(0);
   return {
     grupo, tic: papeles.tic,
+    // ocupado(lugar) => si hay alguien: los bloques vacíos se apagan, y sin 1.º no hay confeti
+    ocupar(ocupado) {
+      BLOCKS.forEach((b, i) => bloques[i].material.color.setScalar(ocupado(b.lugar) ? 1 : .32));
+      papeles.malla.visible = ocupado(1);
+    },
     // alto de lo que hay debajo de un punto, para que las gotas y los escombros caigan donde corresponde
     piso(x, z) {
       x = x / PIXEL + MEDIO; const alto = abs(z) > (FONDO + 1) * PIXEL ? 0 : max(0, ...BLOCKS.map(b => x > b.x - 1 && x < b.x + BW + 1 ? b.h : 0));

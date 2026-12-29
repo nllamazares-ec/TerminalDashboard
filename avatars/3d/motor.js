@@ -35,9 +35,9 @@ export function personaje(def) {
   return p;
 }
 // ───────────────────────── escena ─────────────────────────
-// zona: el elemento que tiene que estar a la vista para que se mueva (si la escena se muestra en más de un lugar).
 // Un canvas dentro de "caja": luces, sombras, cámara y un reloj que se detiene cuando no se ve.
-export function escena(caja, { objetivo = [0, 21, 0], distancia = 112, altura = 8, zona = caja } = {}) {
+// alTic(ahora, dt) va antes de cada cuadro; si devuelve false, no cambió nada y no se vuelve a dibujar.
+export function escena(caja, { objetivo = [0, 21, 0], distancia = 112, altura = 8 } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1));
   renderer.shadowMap.enabled = true;
@@ -66,46 +66,60 @@ export function escena(caja, { objetivo = [0, 21, 0], distancia = 112, altura = 
 
   camera.lookAt(...objetivo);
 
+  const e = { scene, camera, renderer, sol, alTic: null };
+  let visible = true, antes = 0, cambio = true;                // cambio: hay que dibujar aunque alTic diga que no
   const medir = () => {
     const w = caja.clientWidth, h = caja.clientHeight;
     if (!w || !h) return;
     renderer.setSize(w, h);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    cambio = true;
   };
-  new ResizeObserver(medir).observe(caja);
-  medir();
-
-  const e = { scene, camera, renderer, sol, alTic: null, dibujar: null, cuadros: 0 };
-  let visible = true, antes = 0;
   const tic = ahora => {
     const dt = Math.min(100, ahora - antes); antes = ahora;
-    if (e.alTic) e.alTic(ahora, dt);
+    if (e.alTic?.(ahora, dt) === false && !cambio) return;
+    cambio = false;
     renderer.shadowMap.needsUpdate = true;                     // las sombras se calculan una vez por cuadro
-    if (e.dibujar) e.dibujar(); else renderer.render(scene, camera);
-    e.cuadros++;
+    renderer.render(scene, camera);
   };
   const actualizar = () => renderer.setAnimationLoop(visible && !document.hidden ? tic : null);
-  new IntersectionObserver(([x]) => { visible = x.isIntersecting; actualizar(); }).observe(zona);
+  const tamano = new ResizeObserver(medir), vista = new IntersectionObserver(([x]) => { visible = x.isIntersecting; actualizar(); });
+  tamano.observe(caja); vista.observe(caja);
   document.addEventListener("visibilitychange", actualizar);
-  actualizar();
+  medir(); actualizar();
+  // 0: todo · 1: menos píxeles y sombras más simples · 2: aún menos píxeles y sin sombras
+  e.calidad = n => {
+    renderer.setPixelRatio(Math.min([2, 1, .7][n], devicePixelRatio || 1));
+    if (n === 1) { sol.shadow.mapSize.set(1024, 1024); sol.shadow.map?.dispose(); sol.shadow.map = null; }
+    if (n === 2) sol.castShadow = false;
+    cambio = true;
+  };
+  e.cerrar = () => {
+    tamano.disconnect(); vista.disconnect(); document.removeEventListener("visibilitychange", actualizar);
+    renderer.setAnimationLoop(null); renderer.dispose(); renderer.domElement.remove();
+    if (!renderer.getContext().isContextLost()) renderer.forceContextLoss();   // libera la placa de video sin esperar
+  };
   return e;
 }
 
-// Girar un objeto arrastrando, con inercia: al soltarlo sigue y se va frenando.
-export function girar(canvases, objeto, { inicial = .55 } = {}) {
-  const g = { angulo: inicial, vel: 0, agarrado: false };
+// El ángulo de lo que se gira arrastrando, con inercia: al soltarlo sigue y se va frenando. tope: hasta dónde llega, en radianes.
+export function girar(canvas, { tope = Infinity } = {}) {
+  const g = { angulo: 0, vel: 0, agarrado: false };
   let x = 0, t = 0;
-  for (const canvas of canvases) {
-    canvas.addEventListener("pointerdown", e => { g.agarrado = true; g.vel = 0; x = e.clientX; t = e.timeStamp; canvas.setPointerCapture(e.pointerId); });
-    canvas.addEventListener("pointermove", e => {
-      if (!g.agarrado) return;
-      const d = (e.clientX - x) * .012, dt = Math.max(1, e.timeStamp - t) / 1000;
-      g.angulo += d; g.vel = g.vel * .6 + Math.max(-14, Math.min(14, d / dt)) * .4; x = e.clientX; t = e.timeStamp;
-    });
-    for (const n of ["pointerup", "pointercancel"]) canvas.addEventListener(n, e => { g.agarrado = false; if (e.timeStamp - t > 80) g.vel = 0; });
-  }
-  g.paso = dt => { if (!g.agarrado) { g.angulo += g.vel * dt; g.vel *= Math.exp(-dt * 2.2); } objeto.rotation.y = g.angulo; };
+  canvas.style.cursor = "grab"; canvas.style.touchAction = "pan-y";   // con el dedo: de costado gira, hacia arriba y abajo desplaza la página
+  canvas.addEventListener("pointerdown", e => { g.agarrado = true; g.vel = 0; x = e.clientX; t = e.timeStamp; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = "grabbing"; });
+  canvas.addEventListener("pointermove", e => {
+    if (!g.agarrado) return;
+    const d = (e.clientX - x) * .012, dt = Math.max(1, e.timeStamp - t) / 1000;
+    g.angulo += d; g.vel = g.vel * .6 + Math.max(-14, Math.min(14, d / dt)) * .4; x = e.clientX; t = e.timeStamp;
+  });
+  for (const n of ["pointerup", "pointercancel"]) canvas.addEventListener(n, e => { g.agarrado = false; canvas.style.cursor = "grab"; if (e.timeStamp - t > 80) g.vel = 0; });
+  g.paso = dt => {
+    if (!g.agarrado) { g.angulo += g.vel * dt; g.vel *= Math.exp(-dt * 2.2); }
+    if (Math.abs(g.angulo) > tope) { g.angulo = Math.sign(g.angulo) * tope; g.vel = 0; }
+    return g.angulo;
+  };
   return g;
 }
 
